@@ -13,11 +13,10 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly IconRenderer _renderer = new();
     private readonly NotifyIcon _notifyIcon;
     private readonly System.Windows.Forms.Timer _timer;
+
     private readonly System.Windows.Forms.Timer _deviceChangeDebounce;
     private readonly DeviceChangeWindow _deviceWindow;
 
-    private ToolStripMenuItem _infoItem = null!;
-    private ToolStripMenuItem _autoStartItem = null!;
 
     private HeadsetStatus _lastStatus = HeadsetStatus.DongleNotFound;
 
@@ -27,9 +26,9 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             Visible = true,
             Text = "Arctis Battery -- starting...",
-            ContextMenuStrip = BuildMenu(),
         };
         _notifyIcon.MouseClick += OnIconClick;
+        _notifyIcon.MouseUp += OnTrayMouseUp;
 
         _timer = new System.Windows.Forms.Timer { Interval = PollIntervalMs };
         _timer.Tick += (_, _) => PollAndUpdate("timer");
@@ -58,43 +57,43 @@ internal sealed class TrayAppContext : ApplicationContext
         PollAndUpdate("start");
     }
 
-    private ContextMenuStrip BuildMenu()
+    private const int CmdAutoStart = 1, CmdRefresh = 2, CmdExit = 3;
+
+    // Right-click on the tray icon: native Win32 menu (see NativeTrayMenu), rebuilt on every
+    // open so the status lines and the autostart check mark are always current.
+    private void OnTrayMouseUp(object? sender, MouseEventArgs e)
     {
-        var menu = new ContextMenuStrip();
-
-        _infoItem = new ToolStripMenuItem("Reading battery...") { Enabled = false };
-
-        _autoStartItem = new ToolStripMenuItem("Start with Windows")
+        if (e.Button != MouseButtons.Right) return;
+        try
         {
-            CheckOnClick = true,
-        };
-        _autoStartItem.Click += OnToggleAutoStart;
+            var items = new List<NativeTrayMenu.Item>
+            {
+                new(0, BuildMenuInfo(_lastStatus), Enabled: false),
+            };
+            items.Add(NativeTrayMenu.Item.Separator);
+            items.Add(new(CmdAutoStart, "Start with Windows", Checked: AutoStart.IsEnabled()));
+            items.Add(new(CmdRefresh, "Refresh now"));
+            items.Add(NativeTrayMenu.Item.Separator);
+            items.Add(new(CmdExit, "Exit"));
 
-        var refreshItem = new ToolStripMenuItem("Refresh now");
-        refreshItem.Click += (_, _) => PollAndUpdate("manual");
-
-        var exitItem = new ToolStripMenuItem("Exit");
-        exitItem.Click += (_, _) => ExitApp();
-
-        // Refresh the checkbox state from the registry every time the menu opens.
-        menu.Opening += (_, _) => _autoStartItem.Checked = AutoStart.IsEnabled();
-
-        menu.Items.Add(_infoItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(_autoStartItem);
-        menu.Items.Add(refreshItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(exitItem);
-
-        return menu;
-    }
-
-    private void OnToggleAutoStart(object? sender, EventArgs e)
-    {
-        if (_autoStartItem.Checked)
-            AutoStart.Enable();
-        else
-            AutoStart.Disable();
+            int cmd = NativeTrayMenu.Show(_deviceWindow.Handle, items, darkTheme: !IconRenderer.TaskbarIsLight());
+            switch (cmd)
+            {
+                case CmdAutoStart:
+                    if (AutoStart.IsEnabled()) AutoStart.Disable(); else AutoStart.Enable();
+                    break;
+                case CmdRefresh:
+                    PollAndUpdate("manual");
+                    break;
+                case CmdExit:
+                    ExitApp();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("OnTrayMouseUp: menu", ex);
+        }
     }
 
     private void OnDeviceChanged()
@@ -141,7 +140,6 @@ internal sealed class TrayAppContext : ApplicationContext
         {
             _notifyIcon.Icon = _renderer.Build(status);
             _notifyIcon.Text = Truncate(BuildTooltip(status), 63);
-            _infoItem.Text = BuildMenuInfo(status);
         }
         catch (Exception ex)
         {

@@ -7,13 +7,17 @@ It reads battery state **directly from the USB dongle over HID** -- no SteelSeri
 
 ## What it shows
 
-- **Tray icon** with the battery percent (e.g. `52`), colored by level: green at 50%+, orange at
-  20-49%, red below 20%.
-- A small yellow lightning bolt overlay while charging.
-- A gray dash `-` when the headset is off or the dongle isn't found.
+- **Tray icon** in the style of the Windows 11 battery icon: a horizontal battery whose fill
+  follows the charge level, with a small headphones glyph on its top-left corner. It is white on a
+  dark taskbar and black on a light one (following the system theme), and the fill turns red
+  below 20%. It is drawn at the exact tray size for the current display scaling, so it stays sharp.
+- A lightning bolt cut into the battery while charging, like the system icon.
+- A dimmed, empty battery when the headset is off or the dongle isn't found.
 - **Tooltip** (on hover): `Arctis Nova 3X -- 52% (discharging)`, `... charging: 64%`,
   `Headset is off`, `USB dongle not found`.
 - **Context menu** (right-click): current reading, "Start with Windows", "Refresh now", "Exit".
+  It is a native Windows menu (same look as the system's own tray menus, light or dark to match
+  the taskbar) and opens against the taskbar edge, never behind it.
 - **Left-click** shows a balloon notification with the current state.
 
 Polling runs every **2 seconds**, plus an immediate poll on startup, on USB plug/unplug
@@ -115,8 +119,9 @@ the app won't start.
 |---|---|
 | `Program.cs` | Entry point: single-instance mutex, `--probe` mode, windowless `ApplicationContext`. |
 | `HeadsetService.cs` | HID logic: VID 0x1038 enumeration, interface selection, request/parse, path caching. |
-| `IconRenderer.cs` | 32x32 GDI+ icon with the percent, color thresholds, `DestroyIcon` (no GDI leak). |
-| `TrayAppContext.cs` | `NotifyIcon`, 2 s poll timer, context menu, `WM_DEVICECHANGE`, `PowerModeChanged`. |
+| `IconRenderer.cs` | Windows 11-style battery icon (GDI+, pixel-snapped at the tray size), headphones glyph, taskbar theme, `DestroyIcon` (no GDI leak). |
+| `TrayAppContext.cs` | `NotifyIcon`, 2 s poll timer, `WM_DEVICECHANGE`, `PowerModeChanged`, menu commands. |
+| `NativeTrayMenu.cs` | Native Win32 context menu (`TrackPopupMenuEx`), dark mode, placement against the taskbar. |
 | `AutoStart.cs` | Autostart via the `HKCU\...\Run` registry key. |
 | `Logger.cs` | Rotating file logger. |
 
